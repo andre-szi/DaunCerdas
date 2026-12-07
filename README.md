@@ -12,6 +12,7 @@ Kamera di HP membutuhkan HTTPS atau localhost (deploy ke Streamlit Community Clo
 ## Struktur
 - `leaf_cv.py` : pipeline CV klasik (kualitas foto, segmentasi, bentuk, tepi, tulang daun, kehijauan)
 - `app.py`     : antarmuka (Jelajah, Kamera, Hasil, Bandingkan, Misi, Buku Saya, Mode Guru)
+- `ui/`        : komponen tampilan Streamlit, termasuk halaman Jelajah
 - `leaf_model/` : pipeline terpisah untuk data, preprocessing, model CNN, training, dan inference
 - `data.py`     : entry point kompatibel untuk menjalankan training (`python data.py`)
 - `leaf_variety.py` : kompatibilitas aplikasi ke modul inference di `leaf_model/`

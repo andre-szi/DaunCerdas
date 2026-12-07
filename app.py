@@ -19,6 +19,7 @@ import streamlit as st
 
 import leaf_cv
 import leaf_variety
+from ui.home import render_home
 
 st.set_page_config(page_title="DaunCerdas", page_icon="🍃", layout="centered")
 
@@ -103,32 +104,18 @@ page = ss.page
 if page == PAGES[0]:
     n = len(ss.book)
     level = 1 + n // 3
-    st.markdown(f"""
-<div class="hero">
-  <div style="display:flex;gap:18px;align-items:center">
-    <div class="dauni">🍃</div>
-    <div>
-      <h2>Halo, Peneliti Cilik!</h2>
-      <div>Misi hari ini: <b>Amati tulang daun di taman sekolah!</b></div>
-      <div class="note">“Ayo cari daun di sekitarmu dan amati bersama Si Dauni!”</div>
-    </div>
-  </div>
-</div>""", unsafe_allow_html=True)
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Tingkat", f"Penjelajah {level}")
-    c2.metric("Daun tersimpan", n)
-    c3.metric("Foto dipindai", ss.scan_count)
-    st.button("📷  Mulai Memindai Daun", type="primary", use_container_width=True, on_click=go, args=(PAGES[1],))
-
-    st.markdown("#### Cara belajar dengan DaunCerdas")
-    st.markdown("""
-1. **Amati** daun aslinya dulu: bentuk, tepi, dan tulangnya.
-2. **Foto** daun di atas kertas putih, cahaya cukup.
-3. **Tebak** dulu ciri tulang daunnya, baru lihat hasil komputer.
-4. **Bandingkan** dua daun dan tulis alasanmu berdasarkan bukti.
-5. **Diskusikan** bersama guru. Komputer bisa salah!
-""")
-    st.info("Komputer hanya memberi **petunjuk**. Kamu dan gurumu yang memutuskan dengan mengamati daun aslinya.")
+    render_home(
+        saved_count=n,
+        scan_count=ss.scan_count,
+        level=level,
+        on_navigate=go,
+        pages={
+            "camera": PAGES[1],
+            "missions": PAGES[4],
+            "book": PAGES[5],
+            "teacher": PAGES[6],
+        },
+    )
 
 # ================================================================== KAMERA
 elif page == PAGES[1]:
