@@ -4,3 +4,5 @@ __pycache__/
 venv/
 
 data/
+daun.db
+.streamlit/secrets.toml

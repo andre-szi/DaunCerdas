@@ -16,6 +16,8 @@ from pathlib import Path
 import cv2
 import pandas as pd
 import streamlit as st
+import uuid
+import db
 
 import leaf_cv
 import leaf_variety
@@ -51,12 +53,29 @@ apply_theme()
 # ------------------------------------------------------------------ state
 ss = st.session_state
 ss.setdefault("page", PAGES[0])
-ss.setdefault("book", [])          # koleksi "Buku Saya" (hanya di memori sesi)
+ss.setdefault("book", [])          # koleksi "Buku Saya" (cache dari database)
 ss.setdefault("current", None)     # hasil analisis terakhir
 ss.setdefault("compare_notes", []) # lembar perbandingan
 ss.setdefault("teacher_ok", False)
 ss.setdefault("scan_count", 0)
+ss.setdefault("siswa", st.query_params.get("u", ""))   # BARU: kode siswa ikut di URL
+ss.setdefault("loaded_for", None)                      # BARU
 
+# ---- BARU: masuk dengan kode siswa
+if not ss.siswa:
+    st.markdown("## 🍃 DaunCerdas")
+    kode = st.text_input("Kode siswa (contoh: 4A-budi)", max_chars=40)
+    if st.button("Mulai", type="primary") and kode.strip():
+        ss.siswa = kode.strip().lower()
+        st.query_params["u"] = ss.siswa
+        st.rerun()
+    st.stop()
+
+# ---- BARU: muat koleksi dari database (sekali per kode siswa)
+if ss.loaded_for != ss.siswa:
+    ss.book = db.list_book(ss.siswa)
+    ss.compare_notes = db.list_compare(ss.siswa)
+    ss.loaded_for = ss.siswa
 
 def go(page):
     ss.page = page
@@ -74,7 +93,7 @@ def run_analysis(file_bytes):
     else:
         r = leaf_cv.analyze(img)
         ss.scan_count += 1
-        r["id"] = f"{time.time():.0f}-{ss.scan_count}"
+        r["id"] = uuid.uuid4().hex
         ss.current = r
     ss.page = "🔍 Hasil"
 
@@ -85,7 +104,7 @@ with st.sidebar:
     st.caption("IPAS Kelas 3 & 4 · Kurikulum Merdeka")
     st.radio("Menu", PAGES, key="page", label_visibility="collapsed")
     st.divider()
-    st.caption("🔒 Tanpa akun. Foto dan catatan hanya disimpan di memori sesi ini dan hilang saat halaman ditutup/dimuat ulang.")
+    st.caption(f"👤 Kode siswa: **{ss.siswa}**. Koleksi tersimpan di database dan tetap ada saat halaman dimuat ulang.")
 
 page = ss.page
 if page != PAGES[0]:
@@ -204,11 +223,13 @@ elif page == PAGES[2]:
     if c1.button("📖 Simpan ke Buku Saya", type="primary", disabled=saved, use_container_width=True):
         thumb = cv2.resize(r["img"], (320, int(320 * r["img"].shape[0] / r["img"].shape[1])))
         ok, buf = cv2.imencode(".jpg", thumb, [cv2.IMWRITE_JPEG_QUALITY, 80])
-        ss.book.append({
+        entry = {
             "id": r["id"], "waktu": datetime.now().strftime("%d/%m/%Y %H:%M"), "foto": buf.tobytes(),
             "tulang": r["tulang"], "tepi": r["tepi"], "bentuk": r["bentuk"], "keyakinan": r["conf"],
-            "hijau": round(r["hijau"], 2), "tebakan": guess, "kesimpulan": note.strip(),
-        })
+            "hijau": round(float(r["hijau"]), 2), "tebakan": guess, "kesimpulan": note.strip(),
+        }
+        db.add_book(ss.siswa, entry)
+        ss.book.append(entry)
         st.rerun()
     if saved:
         c1.success("Tersimpan ✔")
@@ -240,8 +261,10 @@ elif page == PAGES[3]:
     q1 = st.text_area("Ciri apa yang membuat kedua daun berbeda?", key="cmp1", height=80)
     q2 = st.text_area("Bukti mana yang mendukung pengelompokanmu?", key="cmp2", height=80)
     if st.button("💾 Simpan lembar perbandingan", type="primary", disabled=ia == ib):
-        ss.compare_notes.append({"waktu": datetime.now().strftime("%d/%m/%Y %H:%M"), "daun_a": labels[ia],
-                                 "daun_b": labels[ib], "ciri_pembeda": q1.strip(), "bukti": q2.strip()})
+        row = {"waktu": datetime.now().strftime("%d/%m/%Y %H:%M"), "daun_a": labels[ia],
+               "daun_b": labels[ib], "ciri_pembeda": q1.strip(), "bukti": q2.strip()}
+        db.add_compare(ss.siswa, row)
+        ss.compare_notes.append(row)
         st.success("Tersimpan di lembar observasi.")
     if ia == ib:
         st.caption("Pilih dua daun yang berbeda.")
@@ -289,14 +312,15 @@ elif page == PAGES[5]:
             if e["kesimpulan"]:
                 st.caption(f"📝 {e['kesimpulan']}")
             if st.button("🗑️ Hapus", key=f"del_{e['id']}"):
+                db.delete_book(ss.siswa, e["id"])
                 ss.book = [x for x in ss.book if x["id"] != e["id"]]
                 st.rerun()
     st.divider()
     if st.checkbox("Saya ingin menghapus SEMUA data koleksi"):
         if st.button("Hapus semua", type="primary"):
+            db.clear_all(ss.siswa)
             ss.book, ss.compare_notes, ss.current = [], [], None
             st.rerun()
-
 # ================================================================== MODE GURU
 elif page == PAGES[6]:
     st.subheader("🧑‍🏫 Mode Guru & Fasilitator")
