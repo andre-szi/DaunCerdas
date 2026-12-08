@@ -158,7 +158,7 @@ def margin_features(cnt, area):
 # --------------------------------------------------------------------------
 # Tulang daun (venasi) - heuristik berbasis filter garis (ridge)
 # --------------------------------------------------------------------------
-def venation_features(img, mask, shp):
+def venation_features(img, mask, shp, mar=None):
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     gray = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
     g = gray.astype(np.float32)
@@ -220,14 +220,29 @@ def venation_features(img, mask, shp):
     dominance = float(center_d / max(others, 1.0))
     even = float(dens.max() / max(dens.mean(), 1.0))
 
-    if frac_par > 0.5 and even < 2.5:
-        label, conf = "sejajar", ("Yakin" if frac_par > 0.65 and even < 2.0 else "Cukup yakin")
+    is_palmate_shape = (
+        mar is not None
+        and mar["lekukan_dalam"] >= 3
+        and shp["solidity"] < 0.75
+        and shp["rasio_pl"] < 2.0
+    )
+
+    if (frac_par > 0.5 and even < 2.5) or (shp["rasio_pl"] >= 3.5 and frac_par > 0.5 and frac_obl < 0.25):
+        label = "sejajar"
+        conf = "Yakin" if (frac_par > 0.65 and (even < 2.0 or shp["rasio_pl"] >= 3.5)) else "Cukup yakin"
+    elif is_palmate_shape and frac_obl >= 0.30:
+        label = "menjari"
+        conf = "Yakin" if (mar["lekukan_dalam"] >= 3 and frac_obl >= 0.40 and len(xs) >= 300) else "Cukup yakin"
     elif dominance >= 2.0 and frac_obl >= 0.3:
         label, conf = "menyirip", ("Yakin" if dominance >= 3.5 and frac_obl >= 0.55 else "Cukup yakin")
     elif dominance >= 2.0 and frac_par < 0.5:
-        label, conf = "menjari", "Cukup yakin" if frac_obl >= 0.15 else "Belum yakin"
+        label, conf = "menjari", ("Yakin" if frac_obl >= 0.35 and shp["rasio_pl"] < 1.8 else ("Cukup yakin" if frac_obl >= 0.15 else "Belum yakin"))
     elif dominance < 2.0 and frac_obl >= 0.3:
-        label, conf = "menjari", "Belum yakin"
+        label = "menjari"
+        if frac_obl >= 0.45 and shp["rasio_pl"] < 1.8 and len(xs) >= 300:
+            conf = "Yakin" if (mar is not None and mar["lekukan_dalam"] >= 2) else "Cukup yakin"
+        else:
+            conf = "Belum yakin"
     else:
         label, conf = "belum dapat ditentukan", "Belum yakin"
 
@@ -272,7 +287,7 @@ def analyze(img):
 
     shp = shape_features(mask, cnt)
     mar = margin_features(cnt, shp["area"])
-    ven = venation_features(img, mask, shp)
+    ven = venation_features(img, mask, shp, mar)
 
     contour_img = img.copy()
     cv2.drawContours(contour_img, [cnt], -1, (0, 200, 0), 3)
