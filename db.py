@@ -246,3 +246,10 @@ def list_all_missions():
         d["judul"] = spec.get("judul", d["mission_id"])
         out.append(d)
     return out
+
+
+def list_all_book_summary():
+    """Ambil ringkasan agregat koleksi (tanpa foto) seluruh siswa untuk Mode Guru."""
+    with _eng().connect() as c:
+        rows = c.execute(select(koleksi.c.siswa, koleksi.c.tulang)).fetchall()
+    return [{"siswa": r._mapping["siswa"], "tulang": r._mapping["tulang"]} for r in rows]
