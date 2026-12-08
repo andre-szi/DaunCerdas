@@ -56,6 +56,8 @@ ss.setdefault("page", PAGES[0])
 ss.setdefault("book", [])          # koleksi "Buku Saya" (cache dari database)
 ss.setdefault("current", None)     # hasil analisis terakhir
 ss.setdefault("compare_notes", []) # lembar perbandingan
+ss.setdefault("missions", [])      # progres misi & lencana (cache dari database)
+ss.setdefault("new_badges", [])    # notifikasi lencana yang baru diraih
 ss.setdefault("teacher_ok", False)
 ss.setdefault("scan_count", 0)
 ss.setdefault("siswa", st.query_params.get("u", ""))   # BARU: kode siswa ikut di URL
@@ -75,6 +77,7 @@ if not ss.siswa:
 if ss.loaded_for != ss.siswa:
     ss.book = db.list_book(ss.siswa)
     ss.compare_notes = db.list_compare(ss.siswa)
+    ss.missions = db.sync_missions(ss.siswa)
     ss.loaded_for = ss.siswa
 
 def go(page):
@@ -228,11 +231,22 @@ elif page == PAGES[2]:
             "tulang": r["tulang"], "tepi": r["tepi"], "bentuk": r["bentuk"], "keyakinan": r["conf"],
             "hijau": round(float(r["hijau"]), 2), "tebakan": guess, "kesimpulan": note.strip(),
         }
-        db.add_book(ss.siswa, entry)
+        prev_done = {m["mission_id"] for m in ss.missions if m["is_completed"]}
+        updated_missions = db.add_book(ss.siswa, entry)
+        ss.missions = updated_missions
+        ss.new_badges = [
+            m["badge_name"]
+            for m in updated_missions
+            if m["is_completed"] and m["mission_id"] not in prev_done
+        ]
         ss.book.append(entry)
         st.rerun()
     if saved:
         c1.success("Tersimpan ✔")
+    if ss.new_badges:
+        badges_str = ", ".join(f"**{b}**" for b in ss.new_badges)
+        st.success(f"🎖️ Selamat! Kamu meraih lencana baru: {badges_str}")
+        ss.new_badges = []
     c2.button("⚖️ Bandingkan dengan Daun Lain", use_container_width=True, on_click=go, args=(PAGES[3],))
 
     with st.expander("Detail teknis (untuk guru)"):
@@ -273,29 +287,31 @@ elif page == PAGES[3]:
 elif page == PAGES[4]:
     st.subheader("🏆 Misi Detektif Daun")
     st.caption("Misi diperiksa dari ciri visual yang dapat diamati, bukan dari klaim ilmiah yang tidak tervalidasi.")
-    book = ss.book
-    MISI = [
-        ("Detektif Tulang Menyirip", "Kumpulkan 2 daun bertulang menyirip.", 2,
-         lambda e: e["tulang"] == "menyirip", "Pakar Tulang Daun"),
-        ("Pemburu Tepi Bergerigi", "Temukan 1 daun dengan tepi bergerigi.", 1,
-         lambda e: e["tepi"] == "bergerigi", "Mata Tajam"),
-        ("Si Daun Ramping", "Temukan 1 daun berbentuk lanset atau memanjang.", 1,
-         lambda e: e["bentuk"].startswith(("lanset", "memanjang")), "Detektif Bentuk"),
-        ("Tulang Sejajar", "Temukan 1 daun bertulang sejajar (misalnya daun pisang atau jagung).", 1,
-         lambda e: e["tulang"] == "sejajar", "Penjelajah Rumput"),
-        ("Daun Paling Hijau (menurut kamera)", "Temukan daun dengan kehijauan di atas 80% pada fotonya.", 1,
-         lambda e: e["hijau"] >= 0.8, "Mata Elang Warna"),
-    ]
-    for judul, desk, target, pred, lencana in MISI:
-        n = min(sum(1 for e in book if pred(e)), target)
-        st.markdown(f'<div class="card"><b>{judul}</b> {"✅" if n >= target else ""}<br>'
-                    f'<span class="note">{desk}</span><br>🎖️ Lencana: {lencana}</div>', unsafe_allow_html=True)
-        st.progress(n / target, text=f"{n}/{target}")
+    missions = db.sync_missions(ss.siswa)
+    ss.missions = missions
+
+    earned = [m for m in missions if m["is_completed"]]
+    if earned:
+        badge_pills = " · ".join(f"🎖️ **{m['badge_name']}**" for m in earned)
+        st.success(f"Lencana yang sudah diraih ({len(earned)}/{len(missions)}): {badge_pills}")
+    else:
+        st.info("Belum ada lencana yang diraih. Kumpulkan daun sesuai misi di bawah ini!")
+
+    for m in missions:
+        status_badge = f" ✅ Selesai ({m['completed_at']})" if m["is_completed"] and m["completed_at"] else (" ✅" if m["is_completed"] else "")
+        st.markdown(
+            f'<div class="card"><b>{m["judul"]}</b>{status_badge}<br>'
+            f'<span class="note">{m["desk"]}</span><br>'
+            f'🎖️ Lencana: {m["badge_name"]}</div>',
+            unsafe_allow_html=True,
+        )
+        st.progress(m["progress"] / m["target"], text=f"{m['progress']}/{m['target']}")
     st.button("📷 Cari Daun", on_click=go, args=(PAGES[1],))
 
 # ================================================================== BUKU SAYA
 elif page == PAGES[5]:
     st.subheader("📖 Buku Koleksi Daunku")
+    ss.missions = db.sync_missions(ss.siswa)
     book = ss.book
     if not book:
         st.info("Belum ada daun tersimpan.")
@@ -312,13 +328,14 @@ elif page == PAGES[5]:
             if e["kesimpulan"]:
                 st.caption(f"📝 {e['kesimpulan']}")
             if st.button("🗑️ Hapus", key=f"del_{e['id']}"):
-                db.delete_book(ss.siswa, e["id"])
+                ss.missions = db.delete_book(ss.siswa, e["id"])
                 ss.book = [x for x in ss.book if x["id"] != e["id"]]
                 st.rerun()
     st.divider()
     if st.checkbox("Saya ingin menghapus SEMUA data koleksi"):
         if st.button("Hapus semua", type="primary"):
             db.clear_all(ss.siswa)
+            ss.missions = db.sync_missions(ss.siswa)
             ss.book, ss.compare_notes, ss.current = [], [], None
             st.rerun()
 # ================================================================== MODE GURU
@@ -340,7 +357,7 @@ elif page == PAGES[6]:
         st.rerun()
     st.caption("IPAS Kelas IV · Fase B · Bab: Tumbuhan Sumber Kehidupan (Struktur Daun)")
 
-    tab1, tab2, tab3 = st.tabs(["Panduan Diskusi", "Lembar Observasi", "LKPD"])
+    tab1, tab2, tab3, tab4 = st.tabs(["Panduan Diskusi", "Lembar Observasi", "LKPD", "Progres Misi Siswa"])
     with tab1:
         st.markdown("**Pertanyaan pemantik**")
         st.markdown("1. Mengapa daun singkong dan daun mangga bentuk tulangnya berbeda?\n"
@@ -386,3 +403,38 @@ D. Refleksi
 """
         st.code(lkpd, language=None)
         st.download_button("⬇️ Unduh LKPD (.txt)", lkpd.encode("utf-8"), "LKPD_struktur_daun.txt")
+    with tab4:
+        all_missions = db.list_all_missions()
+        if all_missions:
+            df_m = pd.DataFrame(all_missions)
+            summary_rows = []
+            for kode_siswa, grp in df_m.groupby("siswa", sort=True):
+                done_rows = grp[grp["is_completed"]]
+                badges = ", ".join(done_rows["badge_name"].tolist()) if not done_rows.empty else "-"
+                summary_rows.append({
+                    "Kode Siswa": kode_siswa,
+                    "Misi Selesai": f"{len(done_rows)}/{len(grp)}",
+                    "Lencana Diraih": badges,
+                })
+            st.markdown("**Ringkasan per Siswa**")
+            st.dataframe(pd.DataFrame(summary_rows), hide_index=True, use_container_width=True)
+
+            st.markdown("**Detail Progres Misi (Database)**")
+            detail_df = df_m[["siswa", "judul", "progress", "target", "is_completed", "badge_name", "completed_at"]].rename(columns={
+                "siswa": "Kode Siswa",
+                "judul": "Misi",
+                "progress": "Progres",
+                "target": "Target",
+                "is_completed": "Selesai",
+                "badge_name": "Lencana",
+                "completed_at": "Waktu Selesai",
+            })
+            st.dataframe(detail_df, hide_index=True, use_container_width=True)
+            st.download_button(
+                "⬇️ Unduh Progres Misi (.csv)",
+                detail_df.to_csv(index=False).encode("utf-8"),
+                "progres_misi_siswa.csv",
+                "text/csv",
+            )
+        else:
+            st.info("Belum ada data progres misi siswa di database.")
