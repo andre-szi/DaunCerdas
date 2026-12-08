@@ -98,8 +98,11 @@ def _url():
         url = st.secrets["DATABASE_URL"]
     except Exception:
         url = os.environ.get("DATABASE_URL", "sqlite:///daun.db")
-    if url.startswith("postgres://"):
-        url = url.replace("postgres://", "postgresql://", 1)
+    # apa pun bentuk awalan Postgres-nya, paksa pakai driver psycopg2
+    for awalan in ("postgres://", "postgresql://", "postgresql+psycopg://", "postgresql+psycopg2://"):
+        if url.startswith(awalan):
+            url = "postgresql+psycopg2://" + url[len(awalan):]
+            break
     return url
 
 
