@@ -20,6 +20,7 @@ import streamlit as st
 import leaf_cv
 import leaf_variety
 from ui.home import render_home
+from ui.theme import apply_theme
 
 st.set_page_config(page_title="DaunCerdas", page_icon="🍃", layout="centered")
 
@@ -45,19 +46,7 @@ PERTANYAAN = {
     "belum dapat ditentukan": "Komputer belum bisa melihat tulang daunnya. Coba foto lebih dekat dengan cahaya merata, lalu amati sendiri.",
 }
 
-# ------------------------------------------------------------------ gaya
-st.markdown("""
-<style>
-.block-container {max-width: 760px; padding-top: 1.2rem;}
-.hero {background: linear-gradient(135deg,#e8f7e4,#fff6e0); border-radius: 20px; padding: 18px 22px; margin-bottom: 12px;}
-.hero h2 {margin: 0 0 4px 0; color:#1b5e20;}
-.dauni {font-size: 64px; line-height: 1;}
-.card {border: 1.5px solid #cfe8cb; border-radius: 16px; padding: 12px 16px; background: rgba(76,175,80,.06); margin-bottom: 8px;}
-.badge {display:inline-block; padding: 2px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600;}
-.b-yakin {background:#c8e6c9; color:#1b5e20;} .b-cukup {background:#fff3c4; color:#7a5b00;} .b-belum {background:#ffd9d4; color:#8a1c10;}
-.note {font-size:.85rem; opacity:.8;}
-</style>
-""", unsafe_allow_html=True)
+apply_theme()
 
 # ------------------------------------------------------------------ state
 ss = st.session_state
@@ -99,7 +88,8 @@ with st.sidebar:
     st.caption("🔒 Tanpa akun. Foto dan catatan hanya disimpan di memori sesi ini dan hilang saat halaman ditutup/dimuat ulang.")
 
 page = ss.page
-
+if page != PAGES[0]:
+    st.button("← Kembali ke Beranda", key="back_home", on_click=go, args=(PAGES[0],))
 # ================================================================== JELAJAH
 if page == PAGES[0]:
     n = len(ss.book)
